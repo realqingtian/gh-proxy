@@ -1,118 +1,61 @@
 # gh-proxy
 
-## 简介
+基于 **Cloudflare Workers (ES Module)** 的 GitHub 文件下载与 `git clone` 加速服务，内置零外部依赖的现代化前端界面，支持 Release、Archive、Raw、Blob、Gist 与 Git 协议流式代理。
 
-github release、archive以及项目文件的加速项目，支持clone，有Cloudflare Workers无服务器版本以及Python版本
+## 特性
 
-## 演示
+- **ES Module 原生兼容**：适配最新 Cloudflare Workers 运行时（`export default { async fetch(...) }`），支持直接复制部署、Wrangler CLI 或 Git 自动部署。
+- **内置零外部依赖前端**：无需回源外部 GitHub Pages，边缘直出单页 HTML 与 SVG Favicon：
+  - 统一品牌 LOGO 与 Spotlight 一体化命令输入栏
+  - 原生 `@media (prefers-color-scheme: dark)` 实时跟随设备深浅色，右上角提供紧凑图标下拉菜单切换「跟随设备 / 浅色 / 深色」
+  - 自动识别链接类型，一键下载或生成并复制 `加速链接 / curl / wget / git clone` 命令
+- **全链路直连转发**：默认关闭第三方 CDN 跳转（`Config.jsdelivr = 0`），全部请求由 Cloudflare Workers 直接流式代理，并增加非法 URL / 重定向空值保护。
+- **灵活可控**：支持自定义路由前缀 `PREFIX` 与路径白名单 `whiteList`。
 
-[https://gh.api.99988866.xyz/](https://gh.api.99988866.xyz/)
+## 支持的链接格式
 
-演示站为公共服务，如有大规模使用需求请自行部署，演示站有点不堪重负
+直接将 GitHub 链接拼接在你的 Worker 域名后（例如 `https://your-domain.example/<github-url>`），或在首页输入框粘贴使用：
 
-![imagea272c95887343279.png](https://img.maocdn.cn/img/2021/04/24/imagea272c95887343279.png)
+| 类型 | 示例 |
+| --- | --- |
+| 分支 / 标签源码（Archive） | `https://github.com/github/gitignore/archive/refs/heads/main.zip` |
+| Release 发行文件 | `https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-arm64` |
+| Raw / Blob 单文件 | `https://raw.githubusercontent.com/github/gitignore/main/README.md` |
+| Gist 文件 | `https://gist.githubusercontent.com/<user>/<id>/raw/<file>` |
+| Git Clone | `git clone https://your-domain.example/https://github.com/github/gitignore.git` |
 
-当然也欢迎[捐赠](#捐赠)以支持作者
+> 不支持 GitHub 仓库文件夹浏览页（`/tree/...`）。
 
-## python版本和cf worker版本差异
+## Cloudflare Workers 部署
 
-- python版本支持进行文件大小限制，超过设定返回原地址 [issue #8](https://github.com/hunshcn/gh-proxy/issues/8)
+### 方式一：Dashboard 粘贴部署
 
-- python版本支持特定user/repo 封禁/白名单 以及passby [issue #41](https://github.com/hunshcn/gh-proxy/issues/41)
+1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → 创建 Worker（从 Hello World 开始）。
+2. 点击 **编辑代码**，将本仓库的 [`index.js`](index.js) 全文粘贴覆盖 `worker.js` 后点击 **部署**。
+3. 在 Worker 的 **设置 → 域和路由** 中绑定你的自定义域名。
 
-## 使用
+### 方式二：Wrangler / Git 自动部署
 
-直接在copy出来的url前加`https://gh.api.99988866.xyz/`即可
+仓库根目录已提供 [`wrangler.jsonc`](wrangler.jsonc)（入口 `index.js`）：
 
-也可以直接访问，在input输入
-
-***大量使用请自行部署，以上域名仅为演示使用。***
-
-访问私有仓库可以通过
-
-`git clone https://user:TOKEN@ghproxy.com/https://github.com/xxxx/xxxx` [#71](https://github.com/hunshcn/gh-proxy/issues/71)
-
-以下都是合法输入（仅示例，文件不存在）：
-
-- 分支源码：https://github.com/hunshcn/project/archive/master.zip
-
-- release源码：https://github.com/hunshcn/project/archive/v0.1.0.tar.gz
-
-- release文件：https://github.com/hunshcn/project/releases/download/v0.1.0/example.zip
-
-- 分支文件：https://github.com/hunshcn/project/blob/master/filename
-
-- commit文件：https://github.com/hunshcn/project/blob/1111111111111111111111111111/filename
-
-- gist：https://gist.githubusercontent.com/cielpy/351557e6e465c12986419ac5a4dd2568/raw/cmd.py
-
-## cf worker版本部署
-
-首页：https://workers.cloudflare.com
-
-注册，登陆，`Start building`，取一个子域名，`Create a Worker`。
-
-复制 [index.js](https://cdn.jsdelivr.net/gh/hunshcn/gh-proxy@master/index.js)  到左侧代码框，`Save and deploy`。如果正常，右侧应显示首页。
-
-`ASSET_URL`是静态资源的url（实际上就是现在显示出来的那个输入框单页面）
-
-`PREFIX`是前缀，默认（根路径情况为"/"），如果自定义路由为example.com/gh/*，请将PREFIX改为 '/gh/'，注意，少一个杠都会错！
-
-## Python版本部署
-
-### Docker部署
-
-```
-docker run -d --name="gh-proxy-py" \
-  -p 0.0.0.0:80:80 \
-  --restart=always \
-  hunsh/gh-proxy-py:latest
+```sh
+npx wrangler deploy
 ```
 
-第一个80是你要暴露出去的端口
+或在 Cloudflare Workers & Pages 中直接关联本仓库，推送后自动构建部署。
 
-### 直接部署
+## 配置项说明（`index.js` 顶部）
 
-安装依赖（请使用python3）
+- `PREFIX`：路由前缀，根路径部署保持 `'/'`；若挂载在子路径如 `example.com/gh/*`，改为 `'/gh/'`（前后斜杠均不可省略）。
+- `Config.jsdelivr`：默认为 `0`（全部直连转发）；设为 `1` 时对分支/Raw 文件重定向至 jsDelivr。
+- `whiteList`：默认 `[]`（允许所有匹配的 GitHub 路径）；填入关键词数组（如 `['/your-org/']`）可仅放行包含对应片段的路径。
 
-```pip install flask requests```
+## 配额与说明
 
-按需求修改`app/main.py`的前几项配置
+Cloudflare Workers 免费计划提供每日 10 万次请求额度，常规个人下载与规则同步完全够用；如面向大流量公开使用，建议配置 `whiteList` 或升级付费计划。
 
-*注意:* 可能需要在`return Response`前加两行
-```python3
-if 'Transfer-Encoding' in headers:
-    headers.pop('Transfer-Encoding')
-```
+仓库保留了原有 `app/`（Python Flask）与 `Dockerfile` 目录供参考；Cloudflare Workers 线上维护以根目录 `index.js` 为准。
 
-### 注意
+## 致谢与协议
 
-python版本的机器如果无法正常访问github.io会启动报错，请自行修改静态文件url
-
-python版本默认走服务器（2021.3.27更新）
-
-## Cloudflare Workers计费
-
-到 `overview` 页面可参看使用情况。免费版每天有 10 万次免费请求，并且有每分钟1000次请求的限制。
-
-如果不够用，可升级到 $5 的高级版本，每月可用 1000 万次请求（超出部分 $0.5/百万次请求）。
-
-## Changelog
-
-* 2020.04.10 增加对`raw.githubusercontent.com`文件的支持
-* 2020.04.09 增加Python版本（使用Flask）
-* 2020.03.23 新增了clone的支持
-* 2020.03.22 初始版本
-
-## 链接
-
-[我的博客](https://hunsh.net)
-
-## 参考
-
-[jsproxy](https://github.com/EtherDream/jsproxy/)
-
-## 捐赠
-
-![wx.png](https://img.maocdn.cn/img/2021/04/24/image.md.png)
-![ali.png](https://www.helloimg.com/images/2021/04/24/BK9vmb.md.png)
+基于 [hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy) 派生并重构前端与 ES Module 入口，沿用 [MIT License](LICENSE)。
